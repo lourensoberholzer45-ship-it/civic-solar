@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="af">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>GPS Nav</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { width:100%; height:100%; overflow:hidden; font-family:'Segoe UI',Arial,sans-serif; }
+  #map { width:100%; height:100%; position:absolute; top:0; left:0; z-index:1; }
+
+  /* ── TOP SEARCH BAR ── */
+  #topbar {
+    position:absolute; top:0; left:0; right:0; z-index:1000;
+    padding:10px 12px 0; pointer-events:none;
+  }
+  #search-box {
+    display:flex; align-items:center; gap:8px;
+    background:#fff; border-radius:28px;
+    box-shadow:0 3px 16px rgba(0,0,0,0.22);
+    padding:10px 16px; pointer-events:all;
+  }
+  #search-box i.fa-search { color:#4285F4; font-size:17px; }
+  #search-input {
+    flex:1; border:none; outline:none; font-size:16px;
+    background:transparent; color:#222;
+  }
+  #search-input::placeholder { color:#aaa; }
+  #search-clear { color:#aaa; cursor:pointer; font-size:16px; display:none; }
+  #btn-open-places {
+    background:#4285F4; color:#fff; border:none; border-radius:50px;
+    padding:6px 13px; font-size:13px; font-weight:700; cursor:pointer;
+    display:flex; align-items:center; gap:5px; white-space:nowrap;
+  }
+  #btn-open-places i { font-size:12px; }
+
+  /* search suggestions */
+  #suggestions {
+    background:#fff; border-radius:16px; margin-top:6px;
+    box-shadow:0 4px 20px rgba(0,0,0,0.18);
+    overflow:hidden; display:none; pointer-events:all;
+  }
+  .suggestion-item {
+    display:flex; align-items:center; gap:12px;
+    padding:13px 16px; cursor:pointer; border-bottom:1px solid #f0f0f0;
+  }
+  .suggestion-item:last-child { border-bottom:none; }
+  .suggestion-item:active { background:#f5f8ff; }
+  .suggestion-item i { color:#888; font-size:15px; width:18px; }
+  .suggestion-item .sug-text { flex:1; }
+  .suggestion-item .sug-name { font-size:14px; font-weight:600; color:#222; }
+  .suggestion-item .sug-addr { font-size:12px; color:#888; margin-top:1px; }
+
+  /* ── PLACES PANEL ── */
+  #places-panel {
+    position:absolute; top:0; left:0; right:0; bottom:0; z-index:3000;
+    background:#f7f8fa; display:none; flex-direction:column;
+  }
+  #places-header {
+    background:#4285F4; color:#fff;
+    padding:16px 16px 14px;
+    display:flex; align-items:center; gap:12px;
+  }
+  #btn-close-places {
+    background:rgba(255,255,255,0.2); border:none; color:#fff;
+    width:36px; height:36px; border-radius:50%; font-size:16px;
+    cursor:pointer; display:flex; align-items:center; justify-content:center;
+  }
+  #places-header h2 { font-size:18px; font-weight:700; flex:1; }
+  #btn-add-place {
+    background:#fff; color:#4285F4; border:none; border-radius:50px;
+    padding:8px 14px; font-size:13px; font-weight:700; cursor:pointer;
+    display:flex; align-items:center; gap:5px;
+  }
+
+  #places-list {
+    flex:1; overflow-y:auto; padding:12px 12px 80px;
+  }
+  .place-card {
+    background:#fff; border-radius:16px;
+    box-shadow:0 2px 8px rgba(0,0,0,0.09);
+    margin-bottom:10px; display:flex; align-items:center;
+    overflow:hidden; cursor:pointer; transition:transform 0.1s;
+  }
+  .place-card:active { transform:scale(0.98); }
+  .place-num {
+    width:56px; height:100%; min-height:70px;
+    background:#4285F4; color:#fff;
+    display:flex; align-items:center; justify-content:center;
+    font-size:20px; font-weight:900; flex-shrink:0;
+  }
+  .place-info { flex:1; padding:12px 14px; }
+  .place-name { font-size:15px; font-weight:700; color:#222; }
+  .place-addr { font-size:12px; color:#888; margin-top:3px; }
+  .place-dist { font-size:12px; color:#4285F4; font-weight:600; margin-top:3px; }
+  .place-actions { display:flex; flex-direction:column; gap:6px; padding:10px 12px 10px 0; }
+  .pa-btn {
+    border:none; border-radius:10px; padding:7px 12px;
+    font-size:12px; font-weight:700; cursor:pointer;
+    display:flex; align-items:center; gap:5px; white-space:nowrap;
+  }
+  .pa-go { background:#4285F4; color:#fff; }
+  .pa-edit { background:#f0f0f0; color:#555; }
+  .pa-del { background:#fde8e8; color:#EA4335; }
+
+  /* ── ADD/EDIT MODAL ── */
+  #modal-overlay {
+    position:absolute; inset:0; z-index:4000;
+    background:rgba(0,0,0,0.45); display:none;
+    align-items:flex-end; justify-content:center;
+  }
+  #modal-overlay.open { display:flex; }
+  #modal-box {
+    background:#fff; border-radius:24px 24px 0 0;
+    width:100%; max-width:500px;
+    padding:20px 20px 32px; max-height:90vh; overflow-y:auto;
+  }
+  #modal-box h3 { font-size:17px; font-weight:700; margin-bottom:16px; color:#222; }
+  .modal-field { margin-bottom:14px; }
+  .modal-field label { display:block; font-size:12px; font-weight:700; color:#888; margin-bottom:5px; }
+  .modal-field input {
+    width:100%; border:1.5px solid #e0e0e0; border-radius:12px;
+    padding:12px 14px; font-size:15px; outline:none; color:#222;
+  }
+  .modal-field input:focus { border-color:#4285F4; }
+  .modal-num-row { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+  .num-badge {
+    width:48px; height:48px; border-radius:12px; background:#4285F4;
+    color:#fff; display:flex; align-items:center; justify-content:center;
+    font-size:20px; font-weight:900; flex-shrink:0;
+  }
+  .modal-num-row input { flex:1; }
+
+  .modal-coord-row { display:flex; gap:10px; margin-bottom:14px; }
+  .modal-coord-row .modal-field { flex:1; margin-bottom:0; }
+
+  #btn-use-gps {
+    width:100%; background:#f0f5ff; color:#4285F4; border:none;
+    border-radius:12px; padding:12px; font-size:14px; font-weight:700;
+    cursor:pointer; margin-bottom:14px; display:flex; align-items:center;
+    justify-content:center; gap:8px;
+  }
+  #btn-use-gps:active { background:#dde8ff; }
+
+  .modal-btns { display:flex; gap:10px; }
+  .modal-save {
+    flex:1; background:#4285F4; color:#fff; border:none;
+    border-radius:14px; padding:14px; font-size:15px;
+    font-weight:700; cursor:pointer;
+  }
+  .modal-cancel {
+    flex:1; background:#f0f0f0; color:#555; border:none;
+    border-radius:14px; padding:14px; font-size:15px;
+    font-weight:700; cursor:pointer;
+  }
+
+  /* ── BOTTOM CARD ── */
+  #bottom-card {
+    position:absolute; bottom:0; left:0; right:0; z-index:1000;
+    background:#fff; border-radius:24px 24px 0 0;
+    box-shadow:0 -4px 24px rgba(0,0,0,0.15);
+    padding:0 0 env(safe-area-inset-bottom,0);
+    transition:transform 0.3s cubic-bezier(.4,0,.2,1);
+    transform:translateY(100%);
+  }
+  #bottom-card.visible { transform:translateY(0); }
+  #card-handle { width:40px; height:4px; background:#ddd; border-radius:2px; margin:10px auto 0; }
+  #dest-info { padding:14px 18px 10px; }
+  .dest-num-badge {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:32px; height:32px; border-radius:8px; background:#4285F4;
+    color:#fff; font-size:15px; font-weight:900; margin-bottom:6px;
+  }
+  #dest-name { font-size:17px; font-weight:700; color:#222; }
+  #dest-addr { font-size:13px; color:#888; margin-top:2px; }
+  #dest-dist { font-size:13px; color:#4285F4; margin-top:6px; font-weight:600; }
+  #card-actions { display:flex; gap:10px; padding:8px 16px 16px; }
+  .card-btn {
+    flex:1; padding:13px 8px; border:none; border-radius:14px;
+    font-size:15px; font-weight:700; cursor:pointer; display:flex;
+    align-items:center; justify-content:center; gap:8px; transition:filter 0.15s;
+  }
+  .card-btn:active { filter:brightness(0.92); }
+  .btn-go { background:#4285F4; color:#fff; }
+  .btn-close { background:#f0f0f0; color:#555; }
+
+  /* ── NAVIGATION HUD ── */
+  #nav-hud { position:absolute; top:0; left:0; right:0; z-index:1100; display:none; }
+  #nav-direction {
+    background:#4285F4; color:#fff;
+    padding:16px 18px; display:flex; align-items:center; gap:14px;
+    box-shadow:0 3px 12px rgba(0,0,0,0.2);
+  }
+  #nav-arrow { font-size:38px; min-width:48px; text-align:center; }
+  #nav-text { flex:1; }
+  #nav-instruction { font-size:17px; font-weight:700; }
+  #nav-street { font-size:13px; opacity:0.85; margin-top:2px; }
+  #nav-dist-next { font-size:28px; font-weight:800; min-width:70px; text-align:right; }
+
+  #nav-bottom {
+    position:absolute; bottom:0; left:0; right:0; z-index:1100;
+    background:rgba(30,30,30,0.92); color:#fff;
+    padding:12px 18px env(safe-area-inset-bottom,12px);
+    display:none; align-items:center; justify-content:space-between;
+    backdrop-filter:blur(6px); border-radius:20px 20px 0 0;
+  }
+  .nav-stat { text-align:center; }
+  .nav-stat-val { font-size:22px; font-weight:800; }
+  .nav-stat-lbl { font-size:11px; color:#aaa; margin-top:1px; }
+  #nav-stop-btn {
+    background:#EA4335; color:#fff; border:none; border-radius:50px;
+    padding:10px 22px; font-size:15px; font-weight:700; cursor:pointer;
+  }
+
+  /* ── FABs ── */
+  #fab-group {
+    position:absolute; right:14px; bottom:90px; z-index:900;
+    display:flex; flex-direction:column; gap:10px; transition:bottom 0.3s;
+  }
+  .fab {
+    width:48px; height:48px; border-radius:50%; border:none; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    font-size:18px; box-shadow:0 2px 10px rgba(0,0,0,0.2); transition:transform 0.15s;
+  }
+  .fab:active { transform:scale(0.9); }
+  #fab-locate { background:#fff; color:#4285F4; }
+  #fab-layers { background:#fff; color:#555; }
+
+  /* ── SPEED BADGE ── */
+  #speed-badge {
+    position:absolute; left:14px; bottom:90px; z-index:900;
+    background:#fff; border-radius:14px;
+    box-shadow:0 2px 10px rgba(0,0,0,0.18);
+    padding:8px 12px; text-align:center; display:none;
+  }
+  #speed-val { font-size:26px; font-weight:800; color:#222; line-height:1; }
+  #speed-unit { font-size:10px; color:#888; font-weight:600; }
+
+  /* ── STATUS ── */
+  #gps-status {
+    position:absolute; bottom:0; left:0; right:0; z-index:800;
+    background:rgba(0,0,0,0.72); color:#fff;
+    font-size:12px; text-align:center; padding:6px;
+    backdrop-filter:blur(4px); display:none;
+  }
+
+  /* ── ROUTE BUBBLE ── */
+  #route-bubble {
+    position:absolute; top:80px; left:12px; right:12px; z-index:900;
+    background:#fff; border-radius:16px;
+    box-shadow:0 3px 14px rgba(0,0,0,0.18);
+    padding:12px 16px; display:none; flex-direction:column; gap:4px;
+  }
+  #route-bubble .rb-row { display:flex; align-items:center; gap:10px; }
+  #route-bubble .rb-dot-a { width:10px; height:10px; border-radius:50%; background:#4285F4; flex-shrink:0; }
+  #route-bubble .rb-dot-b { width:10px; height:10px; border-radius:50%; background:#EA4335; flex-shrink:0; }
+  #route-bubble .rb-line { width:2px; height:14px; background:#ccc; margin-left:4px; }
+  #route-bubble .rb-label { font-size:13px; color:#555; }
+  #route-summary { font-size:13px; color:#4285F4; font-weight:700; padding-top:4px; }
+
+  /* ── LAYER MENU ── */
+  #layer-menu {
+    position:absolute; right:70px; bottom:150px; z-index:2000;
+    background:#fff; border-radius:16px;
+    box-shadow:0 4px 16px rgba(0,0,0,0.2);
+    overflow:hidden; display:none;
+  }
+  .layer-opt {
+    padding:13px 18px; font-size:14px; font-weight:600; cursor:pointer;
+    display:flex; align-items:center; gap:10px; border-bottom:1px solid #f0f0f0;
+  }
+  .layer-opt:last-child { border-bottom:none; }
+  .layer-opt:active { background:#f5f8ff; }
+  .layer-opt i { color:#4285F4; }
+
+  /* Leaflet */
+  .leaflet-control-zoom { display:none; }
+  .leaflet-control-attribution { font-size:9px; }
+
+  /* Pulse marker */
+  .pulse-ring {
+    width:20px; height:20px; border-radius:50%;
+    background:rgba(66,133,244,0.3); animation:pulse 2s infinite;
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  }
+  @keyframes pulse {
+    0%   { transform:translate(-50%,-50%) scale(1); opacity:0.8; }
+    100% { transform:translate(-50%,-50%) scale(3); opacity:0; }
+  }
+  .user-dot-inner {
+    width:14px; height:14px; border-radius:50%;
+    background:#4285F4; border:3px solid #fff;
+    box-shadow:0 0 0 2px #4285F4;
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  }
+
+  /* Place number markers on map */
+  .place-map-marker {
+    background:#4285F4; color:#fff; border-radius:50%;
+    width:32px; height:32px; display:flex; align-items:center;
+    justify-content:center; font-size:13px; font-weight:900;
+    border:3px solid #fff; box-shadow:0 2px 8px rgba(0,0,0,0.3);
+    cursor:pointer;
+  }
+
+  /* Loading */
+  #loading {
+    position:fixed; inset:0; background:#fff; z-index:9999;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px;
+  }
+  #loading i { font-size:52px; color:#4285F4; animation:spin 1.2s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  #loading p { font-size:16px; color:#555; font-weight:600; }
+</style>
+</head>
+<body>
+
+<div id="loading">
+  <i class="fas fa-satellite-dish"></i>
+  <p>GPS Nav laai...</p>
+</div>
+
+<div id="map"></div>
+
+<!-- Top search -->
+<div id="topbar">
+  <div id="search-box">
+    <i class="fas fa-search"></i>
+    <input id="search-input" type="text" placeholder="Soek 'n plek..." autocomplete="off" spellcheck="false"/>
+    <i class="fas fa-times" id="search-clear"></i>
+    <button id="btn-open-places"><i class="fas fa-industry"></i> Plekke</button>
+  </div>
+  <div id="suggestions"></div>
+</div>
+
+<!-- Route bubble -->
+<div id="route-bubble">
+  <div class="rb-row"><div class="rb-dot-a"></div><span class="rb-label">Jou ligging</span></div>
+  <div class="rb-row" style="margin-left:4px"><div class="rb-line"></div></div>
+  <div class="rb-row"><div class="rb-dot-b"></div><span class="rb-label" id="rb-dest">Bestemming</span></div>
+  <div id="route-summary"></div>
+</div>
+
+<!-- Speed badge -->
+<div id="speed-badge">
+  <div id="speed-val">0</div>
+  <div id="speed-unit">km/h</div>
+</div>
+
+<!-- FABs -->
+<div id="fab-group">
+  <button class="fab" id="fab-layers" title="Kaartlae"><i class="fas fa-layer-group"></i></button>
+  <button class="fab" id="fab-locate" title="My ligging"><i class="fas fa-crosshairs"></i></button>
+</div>
+
+<!-- Layer menu -->
+<div id="layer-menu">
+  <div class="layer-opt" data-layer="street"><i class="fas fa-road"></i> Straatkaart</div>
+  <div class="layer-opt" data-layer="satellite"><i class="fas fa-satellite"></i> Satelliet</div>
+  <div class="layer-opt" data-layer="dark"><i class="fas fa-moon"></i> Donker</div>
+</div>
+
+<!-- Bottom card -->
+<div id="bottom-card">
+  <div id="card-handle"></div>
+  <div id="dest-info">
+    <div id="dest-num-wrap"></div>
+    <div id="dest-name">Bestemming</div>
+    <div id="dest-addr"></div>
+    <div id="dest-dist"></div>
+  </div>
+  <div id="card-actions">
+    <button class="card-btn btn-go" id="btn-start-nav"><i class="fas fa-route"></i> Ry Nou</button>
+    <button class="card-btn btn-close" id="btn-close-card"><i class="fas fa-times"></i> Toe</button>
+  </div>
+</div>
+
+<!-- Nav HUD top -->
+<div id="nav-hud">
+  <div id="nav-direction">
+    <div id="nav-arrow">↑</div>
+    <div id="nav-text">
+      <div id="nav-instruction">Volg die roete</div>
+      <div id="nav-street"></div>
+    </div>
+    <div id="nav-dist-next">—</div>
+  </div>
+</div>
+
+<!-- Nav HUD bottom -->
+<div id="nav-bottom">
+  <div class="nav-stat">
+    <div class="nav-stat-val" id="nav-eta">—</div>
+    <div class="nav-stat-lbl">Aankoms</div>
+  </div>
+  <div class="nav-stat">
+    <div class="nav-stat-val" id="nav-remain">—</div>
+    <div class="nav-stat-lbl">Oorbly</div>
+  </div>
+  <button id="nav-stop-btn" onclick="stopNavigation()"><i class="fas fa-stop"></i> Stop</button>
+</div>
+
+<!-- GPS status -->
+<div id="gps-status"></div>
+
+<!-- ── PLACES PANEL ── -->
+<div id="places-panel">
+  <div id="places-header">
+    <button id="btn-close-places"><i class="fas fa-arrow-left"></i></button>
+    <h2><i class="fas fa-industry"></i> My Besighede / Fabrieke</h2>
+    <button id="btn-add-place"><i class="fas fa-plus"></i> Voeg by</button>
+  </div>
+  <div id="places-list">
+    <!-- rendered by JS -->
+  </div>
+</div>
+
+<!-- ── ADD/EDIT MODAL ── -->
+<div id="modal-overlay">
+  <div id="modal-box">
+    <h3 id="modal-title">Nuwe Besigheid / Fabriek</h3>
+    <div class="modal-num-row">
+      <div class="num-badge" id="modal-num-preview">1</div>
+      <div class="modal-field" style="flex:1;margin-bottom:0">
+        <label>NOMMER</label>
+        <input id="inp-num" type="number" min="1" max="999" placeholder="bv. 1" oninput="document.getElementById('modal-num-preview').textContent=this.value||'?'"/>
+      </div>
+    </div>
+    <div class="modal-field">
+      <label>NAAM VAN BESIGHEID</label>
+      <input id="inp-name" type="text" placeholder="bv. Civic Solar Vanderbijlpark"/>
+    </div>
+    <div style="display:flex;gap:10px">
+      <div class="modal-field" style="flex:2">
+        <label>STRAATNAAM</label>
+        <input id="inp-street" type="text" placeholder="bv. Industrieweg"/>
+      </div>
+      <div class="modal-field" style="flex:1">
+        <label>HUISNR.</label>
+        <input id="inp-houseno" type="text" placeholder="bv. 12"/>
+      </div>
+    </div>
+    <div class="modal-field">
+      <label>SOLAR TIPE / INSTALLASIE</label>
+      <select id="inp-solar" style="width:100%;border:1.5px solid #e0e0e0;border-radius:12px;padding:12px 14px;font-size:15px;outline:none;color:#222;background:#fff">
+        <option value="">-- Kies tipe --</option>
+        <option value="Rooftop PV">Rooftop PV (Solar Panele)</option>
+        <option value="Grond-gemonteer PV">Grond-gemonteer PV</option>
+        <option value="Carport Solar">Carport Solar</option>
+        <option value="Solar Geyser">Solar Geyser</option>
+        <option value="Batteryberging">Batteryberging (BESS)</option>
+        <option value="Hibried Stelsel">Hibried Stelsel</option>
+        <option value="Off-grid">Off-grid Stelsel</option>
+        <option value="Inspeksie">Inspeksie / Onderhoud</option>
+        <option value="Ander">Ander</option>
+      </select>
+    </div>
+    <div class="modal-field">
+      <label>STAD / DORP</label>
+      <input id="inp-addr" type="text" placeholder="bv. Vanderbijlpark"/>
+    </div>
+    <div class="modal-coord-row">
+      <div class="modal-field">
+        <label>BREEDTEGRAAD (lat)</label>
+        <input id="inp-lat" type="number" step="any" placeholder="-26.7000"/>
+      </div>
+      <div class="modal-field">
+        <label>LENGTEGRAAD (lng)</label>
+        <input id="inp-lng" type="number" step="any" placeholder="27.8000"/>
+      </div>
+    </div>
+    <button id="btn-use-gps"><i class="fas fa-crosshairs"></i> Gebruik my huidige GPS posisie</button>
+    <div class="modal-field">
+      <label>OF SOEK 'N ADRES</label>
+      <input id="inp-search-addr" type="text" placeholder="Tik adres en druk Enter..." autocomplete="off"/>
+    </div>
+    <div id="addr-results" style="display:none;background:#f5f8ff;border-radius:10px;margin-bottom:12px;overflow:hidden;"></div>
+    <div class="modal-btns">
+      <button class="modal-cancel" onclick="closeModal()">Kanselleer</button>
+      <button class="modal-save" onclick="savePlace()">Stoor</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// ─── STATE ───────────────────────────────────────────────────────────────────
+var map, userMarker, userAccCircle, destMarker, routeLayer;
+var userLat = null, userLng = null, userSpeed = 0;
+var destLat = null, destLng = null, destName = '', destAddr = '', destNum = null;
+var navigating = false;
+var watchId = null;
+var routeSteps = [], currentStep = 0;
+var totalDist = 0, totalTime = 0;
+var followUser = true;
+var searchTimeout = null;
+var editingId = null;
+var placeMarkers = {};
+
+var layers = {
+  street: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution:'© OpenStreetMap', maxZoom:19 }),
+  satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution:'© Esri', maxZoom:19 }),
+  dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution:'© CARTO', maxZoom:19 })
+};
+var activeLayer = 'street';
+
+// ─── PLACES DATA (localStorage) ──────────────────────────────────────────────
+function loadPlaces() {
+  try { return JSON.parse(localStorage.getItem('gps_places') || '[]'); } catch(e) { return []; }
+}
+function savePlaces(arr) {
+  localStorage.setItem('gps_places', JSON.stringify(arr));
+}
+
+// ─── MAP INIT ─────────────────────────────────────────────────────────────────
+function initMap() {
+  map = L.map('map', { zoomControl:false, attributionControl:true, center:[-26.7,27.8], zoom:13 });
+  layers.street.addTo(map);
+  map.on('dragstart', function() { followUser = false; });
+  map.on('click', onMapClick);
+
+  setTimeout(function() { document.getElementById('loading').style.display='none'; }, 700);
+  startGPS();
+  renderPlaceMarkers();
+}
+
+// ─── GPS ──────────────────────────────────────────────────────────────────────
+function startGPS() {
+  if (!navigator.geolocation) { showStatus('GPS word nie ondersteun nie'); return; }
+  showStatus('GPS soek sein...');
+  watchId = navigator.geolocation.watchPosition(onPosition, onGPSError,
+    { enableHighAccuracy:true, maximumAge:1000, timeout:30000 });
+}
+
+function onPosition(pos) {
+  var lat = pos.coords.latitude, lng = pos.coords.longitude;
+  var acc = pos.coords.accuracy, spd = pos.coords.speed;
+  userLat = lat; userLng = lng;
+  userSpeed = spd ? Math.round(spd * 3.6) : 0;
+  hideStatus();
+  updateUserMarker(lat, lng, acc);
+  updateSpeedBadge();
+  if (followUser) map.setView([lat,lng], navigating ? 17 : 15, { animate:true, duration:0.5 });
+  if (navigating) updateNavigation(lat, lng);
+}
+
+function onGPSError(err) {
+  var msg = 'GPS fout';
+  if (err.code===1) msg = 'GPS toegang geweier – skakel ligging aan';
+  else if (err.code===2) msg = 'GPS posisie nie beskikbaar';
+  else if (err.code===3) msg = 'GPS tyduit – probeer buite';
+  showStatus(msg);
+}
+
+function updateUserMarker(lat, lng, acc) {
+  if (!userMarker) {
+    var icon = L.divIcon({
+      className:'',
+      html:'<div style="position:relative;width:40px;height:40px"><div class="pulse-ring"></div><div class="user-dot-inner"></div></div>',
+      iconSize:[40,40], iconAnchor:[20,20]
+    });
+    userMarker = L.marker([lat,lng], { icon:icon, zIndexOffset:1000 }).addTo(map);
+  } else { userMarker.setLatLng([lat,lng]); }
+  if (!userAccCircle) {
+    userAccCircle = L.circle([lat,lng], { radius:acc, color:'#4285F4', fillColor:'#4285F4', fillOpacity:0.08, weight:1 }).addTo(map);
+  } else { userAccCircle.setLatLng([lat,lng]); userAccCircle.setRadius(acc); }
+}
+
+function updateSpeedBadge() {
+  var b = document.getElementById('speed-badge');
+  if (navigating || userSpeed > 0) { b.style.display='block'; document.getElementById('speed-val').textContent=userSpeed; }
+  else b.style.display='none';
+}
+
+// ─── SEARCH ───────────────────────────────────────────────────────────────────
+var searchInput = document.getElementById('search-input');
+var searchClear = document.getElementById('search-clear');
+var suggestionsEl = document.getElementById('suggestions');
+
+searchInput.addEventListener('input', function() {
+  var val = this.value.trim();
+  searchClear.style.display = val ? 'block' : 'none';
+  clearTimeout(searchTimeout);
+  if (val.length < 2) { hideSuggestions(); return; }
+  searchTimeout = setTimeout(function() { doSearch(val); }, 400);
+});
+searchInput.addEventListener('focus', function() {
+  if (this.value.trim().length >= 2) doSearch(this.value.trim());
+});
+searchClear.addEventListener('click', function() {
+  searchInput.value = ''; searchClear.style.display='none'; hideSuggestions(); searchInput.focus();
+});
+
+function doSearch(q) {
+  var url = 'https://nominatim.openstreetmap.org/search?format=json&q='+encodeURIComponent(q)+'&limit=6&addressdetails=1';
+  fetch(url, { headers:{'Accept-Language':'af,en'} })
+    .then(function(r) { return r.json(); })
+    .then(function(data) { showSuggestions(data); })
+    .catch(function() { hideSuggestions(); });
+}
+
+function showSuggestions(results) {
+  if (!results || !results.length) { hideSuggestions(); return; }
+  var html = '';
+  results.forEach(function(r) {
+    var name = r.name || r.display_name.split(',')[0];
+    var addr = r.display_name;
+    html += '<div class="suggestion-item" onclick="selectSuggestion('+r.lat+','+r.lon+',\''+escJ(name)+'\',\''+escJ(addr)+'\')">'+
+      '<i class="fas fa-map-marker-alt"></i>'+
+      '<div class="sug-text"><div class="sug-name">'+esc(name)+'</div><div class="sug-addr">'+esc(trimAddr(addr))+'</div></div>'+
+      '</div>';
+  });
+  suggestionsEl.innerHTML = html; suggestionsEl.style.display='block';
+}
+function hideSuggestions() { suggestionsEl.style.display='none'; }
+
+function selectSuggestion(lat, lng, name, addr) {
+  hideSuggestions(); searchInput.value = name;
+  setDestination(parseFloat(lat), parseFloat(lng), name, addr, null);
+}
+
+// ─── MAP CLICK ────────────────────────────────────────────────────────────────
+function onMapClick(e) {
+  if (navigating) return;
+  reverseGeocode(e.latlng.lat, e.latlng.lng, function(name, addr) {
+    setDestination(e.latlng.lat, e.latlng.lng, name, addr, null);
+    searchInput.value = name;
+  });
+}
+
+function reverseGeocode(lat, lng, cb) {
+  fetch('https://nominatim.openstreetmap.org/reverse?format=json&lat='+lat+'&lon='+lng)
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      var name = d.name || d.display_name.split(',')[0] || 'Geselekteerde plek';
+      cb(name, d.display_name || '');
+    })
+    .catch(function() { cb('Geselekteerde plek', lat.toFixed(5)+', '+lng.toFixed(5)); });
+}
+
+// ─── SET DESTINATION ──────────────────────────────────────────────────────────
+function setDestination(lat, lng, name, addr, num) {
+  destLat=lat; destLng=lng; destName=name; destAddr=addr; destNum=num;
+  if (destMarker) map.removeLayer(destMarker);
+
+  // Use numbered marker if it's a saved place, else pin
+  if (num !== null && num !== undefined) {
+    var dIcon = L.divIcon({
+      className:'',
+      html:'<div class="place-map-marker" style="background:#EA4335">'+num+'</div>',
+      iconSize:[32,32], iconAnchor:[16,16]
+    });
+    destMarker = L.marker([lat,lng], { icon:dIcon }).addTo(map);
+  } else {
+    var dIcon2 = L.divIcon({
+      className:'',
+      html:'<div style="font-size:36px;line-height:1;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.3))">📍</div>',
+      iconSize:[36,36], iconAnchor:[18,36]
+    });
+    destMarker = L.marker([lat,lng], { icon:dIcon2 }).addTo(map);
+  }
+
+  map.setView([lat,lng], 15, { animate:true, duration:0.6 }); followUser=false;
+
+  // Bottom card
+  var numWrap = document.getElementById('dest-num-wrap');
+  if (num !== null && num !== undefined) {
+    numWrap.innerHTML = '<div class="dest-num-badge">'+num+'</div>';
+  } else { numWrap.innerHTML=''; }
+
+  document.getElementById('dest-name').textContent = name;
+  document.getElementById('dest-addr').textContent = trimAddr(addr);
+  if (userLat) {
+    var d = haversine(userLat,userLng,lat,lng);
+    document.getElementById('dest-dist').textContent = formatDist(d)+' van jou ligging';
+  }
+  document.getElementById('bottom-card').classList.add('visible');
+  drawRoute(false);
+}
+
+// ─── ROUTING ──────────────────────────────────────────────────────────────────
+function drawRoute(forNav) {
+  if (!userLat || !destLat) return;
+  var url = 'https://router.project-osrm.org/route/v1/driving/'+
+    userLng+','+userLat+';'+destLng+','+destLat+
+    '?overview=full&geometries=geojson&steps=true';
+  fetch(url)
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      if (!data.routes || !data.routes.length) { alert('Geen roete gevind nie'); return; }
+      var route = data.routes[0];
+      totalDist = route.distance; totalTime = route.duration;
+      routeSteps = [];
+      route.legs.forEach(function(leg) { leg.steps.forEach(function(s) { routeSteps.push(s); }); });
+      if (routeLayer) map.removeLayer(routeLayer);
+      routeLayer = L.geoJSON(route.geometry, {
+        style:{ color:'#4285F4', weight:6, opacity:0.85, lineCap:'round', lineJoin:'round' }
+      }).addTo(map);
+      if (!forNav) {
+        document.getElementById('rb-dest').textContent = destName;
+        document.getElementById('route-summary').textContent = formatDist(totalDist)+' • '+formatTime(totalTime)+' (geskatte tyd)';
+        showRouteBubble();
+        map.fitBounds(routeLayer.getBounds(), { padding:[60,60] });
+      }
+    })
+    .catch(function() { showStatus('Kan nie roete kry nie – geen internet?'); });
+}
+
+// ─── NAVIGATION ───────────────────────────────────────────────────────────────
+document.getElementById('btn-start-nav').addEventListener('click', function() {
+  if (!userLat) { alert('Wag vir GPS sein...'); return; }
+  startNavigation();
+});
+
+function startNavigation() {
+  navigating=true; currentStep=0; followUser=true;
+  document.getElementById('bottom-card').classList.remove('visible');
+  hideRouteBubble();
+  document.getElementById('nav-hud').style.display='block';
+  document.getElementById('nav-bottom').style.display='flex';
+  document.getElementById('speed-badge').style.display='block';
+  document.getElementById('fab-group').style.bottom='200px';
+  drawRoute(true); updateNavHUD();
+  map.setView([userLat,userLng], 17, { animate:true });
+}
+
+function stopNavigation() {
+  navigating=false; followUser=true;
+  document.getElementById('nav-hud').style.display='none';
+  document.getElementById('nav-bottom').style.display='none';
+  document.getElementById('fab-group').style.bottom='90px';
+  document.getElementById('speed-badge').style.display='none';
+  if (routeLayer) { map.removeLayer(routeLayer); routeLayer=null; }
+  if (destMarker) { map.removeLayer(destMarker); destMarker=null; }
+  searchInput.value=''; searchClear.style.display='none';
+  destLat=null; destLng=null; destNum=null;
+  if (userLat) map.setView([userLat,userLng], 15, { animate:true });
+}
+
+function updateNavigation(lat, lng) {
+  if (!routeSteps.length) return;
+  var step = routeSteps[currentStep];
+  if (!step) { arriveAtDestination(); return; }
+  var stepLoc = step.maneuver.location;
+  var distToStep = haversine(lat,lng,stepLoc[1],stepLoc[0]);
+  if (distToStep < 30 && currentStep < routeSteps.length-1) currentStep++;
+  var distToDest = haversine(lat,lng,destLat,destLng);
+  if (distToDest < 25) { arriveAtDestination(); return; }
+  updateNavHUD(); updateNavBottom(distToDest);
+}
+
+function updateNavHUD() {
+  if (!routeSteps.length) return;
+  var step = routeSteps[currentStep] || routeSteps[routeSteps.length-1];
+  var man=step.maneuver, type=man.type||'', mod=man.modifier||'';
+  document.getElementById('nav-instruction').textContent = stepInstruction(type,mod);
+  document.getElementById('nav-street').textContent = step.name ? 'Op: '+step.name : '';
+  document.getElementById('nav-arrow').textContent = stepArrow(type,mod);
+  if (routeSteps[currentStep+1]) document.getElementById('nav-dist-next').textContent = formatDist(step.distance);
+}
+
+function updateNavBottom(distRemain) {
+  document.getElementById('nav-remain').textContent = formatDist(distRemain);
+  var secsLeft = distRemain / (userSpeed>5 ? userSpeed/3.6 : 10);
+  var eta = new Date(Date.now() + secsLeft*1000);
+  document.getElementById('nav-eta').textContent =
+    eta.getHours().toString().padStart(2,'0')+':'+eta.getMinutes().toString().padStart(2,'0');
+}
+
+function arriveAtDestination() {
+  navigating=false;
+  document.getElementById('nav-instruction').textContent='🎉 Jy het aangekom!';
+  document.getElementById('nav-arrow').textContent='🏁';
+  document.getElementById('nav-dist-next').textContent='0';
+  setTimeout(function() { stopNavigation(); }, 4000);
+}
+
+function stepInstruction(type,mod) {
+  if (type==='arrive') return 'Jy het aangekom';
+  if (type==='depart') return 'Vertrek';
+  if (type==='turn') {
+    if (mod==='left') return 'Draai links';
+    if (mod==='right') return 'Draai regs';
+    if (mod==='sharp left') return 'Skerp links';
+    if (mod==='sharp right') return 'Skerp regs';
+    if (mod==='slight left') return 'Effens links';
+    if (mod==='slight right') return 'Effens regs';
+    if (mod==='uturn') return 'Draai om';
+    return 'Draai';
+  }
+  if (type==='new name') return 'Bly op pad';
+  if (type==='roundabout') return 'Gebruik die rotonde';
+  if (type==='merge') return 'Sluit aan';
+  if (type==='on ramp') return 'Neem die afsit';
+  if (type==='off ramp') return 'Verlaat die snelweg';
+  if (type==='fork') { if (mod==='left') return 'Hou links'; if (mod==='right') return 'Hou regs'; }
+  if (type==='continue') return 'Hou aan';
+  return 'Volg die roete';
+}
+function stepArrow(type,mod) {
+  if (type==='arrive') return '🏁';
+  if (type==='depart') return '🚗';
+  if (type==='roundabout') return '↻';
+  if (mod==='left') return '←';
+  if (mod==='right') return '→';
+  if (mod==='sharp left') return '↰';
+  if (mod==='sharp right') return '↱';
+  if (mod==='slight left') return '↖';
+  if (mod==='slight right') return '↗';
+  if (mod==='uturn') return '↩';
+  return '↑';
+}
+
+// ─── LAYER SWITCHER ───────────────────────────────────────────────────────────
+document.getElementById('fab-layers').addEventListener('click', function(e) {
+  e.stopPropagation();
+  var m = document.getElementById('layer-menu');
+  m.style.display = m.style.display==='block' ? 'none' : 'block';
+});
+document.querySelectorAll('.layer-opt').forEach(function(el) {
+  el.addEventListener('click', function() {
+    var l = this.getAttribute('data-layer');
+    map.removeLayer(layers[activeLayer]); map.addLayer(layers[l]); activeLayer=l;
+    document.getElementById('layer-menu').style.display='none';
+  });
+});
+
+document.getElementById('fab-locate').addEventListener('click', function() {
+  followUser=true;
+  if (userLat) map.setView([userLat,userLng], 16, { animate:true, duration:0.6 });
+  else { showStatus('GPS sein word gesoek...'); startGPS(); }
+});
+
+document.getElementById('btn-close-card').addEventListener('click', function() {
+  document.getElementById('bottom-card').classList.remove('visible');
+  hideRouteBubble();
+  if (destMarker) { map.removeLayer(destMarker); destMarker=null; }
+  if (routeLayer) { map.removeLayer(routeLayer); routeLayer=null; }
+  destLat=null; destLng=null; destNum=null;
+  searchInput.value=''; searchClear.style.display='none';
+});
+
+function showRouteBubble() { document.getElementById('route-bubble').style.display='flex'; }
+function hideRouteBubble() { document.getElementById('route-bubble').style.display='none'; }
+
+document.addEventListener('click', function(e) {
+  if (!e.target.closest('#topbar')) hideSuggestions();
+  if (!e.target.closest('#fab-layers') && !e.target.closest('#layer-menu'))
+    document.getElementById('layer-menu').style.display='none';
+});
+
+// ─── PLACES PANEL ─────────────────────────────────────────────────────────────
+document.getElementById('btn-open-places').addEventListener('click', function() {
+  renderPlacesList();
+  document.getElementById('places-panel').style.display='flex';
+});
+document.getElementById('btn-close-places').addEventListener('click', function() {
+  document.getElementById('places-panel').style.display='none';
+});
+
+function renderPlacesList() {
+  var places = loadPlaces();
+  var el = document.getElementById('places-list');
+  if (!places.length) {
+    el.innerHTML = '<div style="text-align:center;padding:40px 20px;color:#aaa"><i class="fas fa-industry" style="font-size:40px;margin-bottom:12px;display:block"></i><b>Geen plekke gestoor nie.</b><br>Tik op \"Voeg by\" om \'n fabriek by te voeg.</div>';
+    return;
+  }
+  places.sort(function(a,b) { return a.num - b.num; });
+  var html = '';
+  places.forEach(function(p) {
+    var dist = (userLat && p.lat && p.lng) ? formatDist(haversine(userLat,userLng,p.lat,p.lng))+' weg' : '';
+    var streetLine = ((p.houseno ? p.houseno+' ' : '') + (p.street||'')).trim();
+    var addrFull = [streetLine, p.addr||''].filter(Boolean).join(', ');
+    var solarBadge = p.solar ? '<span style="display:inline-block;background:#fff3e0;color:#e65100;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;margin-top:4px">☀️ '+esc(p.solar)+'</span>' : '';
+    html += '<div class="place-card">'+
+      '<div class="place-num">'+p.num+'</div>'+
+      '<div class="place-info">'+
+        '<div class="place-name">'+esc(p.name)+'</div>'+
+        (addrFull ? '<div class="place-addr"><i class="fas fa-map-pin" style="font-size:10px;color:#aaa"></i> '+esc(addrFull)+'</div>' : '')+
+        solarBadge+
+        (dist ? '<div class="place-dist"><i class="fas fa-location-arrow" style="font-size:10px"></i> '+dist+'</div>' : '')+
+      '</div>'+
+      '<div class="place-actions">'+
+        '<button class="pa-btn pa-go" onclick="goToPlace(\''+p.id+'\')"><i class="fas fa-route"></i> Ry</button>'+
+        '<button class="pa-btn pa-edit" onclick="editPlace(\''+p.id+'\')"><i class="fas fa-pencil-alt"></i></button>'+
+        '<button class="pa-btn pa-del" onclick="deletePlace(\''+p.id+'\')"><i class="fas fa-trash"></i></button>'+
+      '</div>'+
+    '</div>';
+  });
+  el.innerHTML = html;
+}
+
+function renderPlaceMarkers() {
+  // Clear old markers
+  Object.values(placeMarkers).forEach(function(m) { map.removeLayer(m); });
+  placeMarkers = {};
+  var places = loadPlaces();
+  places.forEach(function(p) {
+    if (!p.lat || !p.lng) return;
+    var icon = L.divIcon({
+      className:'',
+      html:'<div class="place-map-marker">'+p.num+'</div>',
+      iconSize:[32,32], iconAnchor:[16,16]
+    });
+    var m = L.marker([p.lat, p.lng], { icon:icon })
+      .addTo(map)
+      .on('click', function() { goToPlace(p.id); });
+    placeMarkers[p.id] = m;
+  });
+}
+
+function goToPlace(id) {
+  var places = loadPlaces();
+  var p = places.find(function(x) { return x.id===id; });
+  if (!p) return;
+  document.getElementById('places-panel').style.display='none';
+  var streetFull = ((p.houseno ? p.houseno+' ' : '')+(p.street||'')).trim();
+  var addrDisplay = [streetFull, p.addr||''].filter(Boolean).join(', ');
+  setDestination(p.lat, p.lng, p.name, addrDisplay, p.num);
+  searchInput.value = p.num+' – '+p.name;
+}
+
+function deletePlace(id) {
+  if (!confirm('Verwyder hierdie plek?')) return;
+  var places = loadPlaces().filter(function(x) { return x.id!==id; });
+  savePlaces(places);
+  renderPlacesList();
+  renderPlaceMarkers();
+}
+
+// ─── ADD/EDIT MODAL ───────────────────────────────────────────────────────────
+document.getElementById('btn-add-place').addEventListener('click', function() {
+  editingId = null;
+  document.getElementById('modal-title').textContent = 'Nuwe Besigheid / Fabriek';
+  document.getElementById('modal-num-preview').textContent = '';
+  document.getElementById('inp-num').value = nextNum();
+  document.getElementById('modal-num-preview').textContent = nextNum();
+  document.getElementById('inp-name').value = '';
+  document.getElementById('inp-street').value = '';
+  document.getElementById('inp-houseno').value = '';
+  document.getElementById('inp-solar').value = '';
+  document.getElementById('inp-addr').value = '';
+  document.getElementById('inp-lat').value = '';
+  document.getElementById('inp-lng').value = '';
+  document.getElementById('inp-search-addr').value = '';
+  document.getElementById('addr-results').style.display='none';
+  document.getElementById('modal-overlay').classList.add('open');
+});
+
+function editPlace(id) {
+  var places = loadPlaces();
+  var p = places.find(function(x) { return x.id===id; });
+  if (!p) return;
+  editingId = id;
+  document.getElementById('modal-title').textContent = 'Wysig Plek';
+  document.getElementById('inp-num').value = p.num;
+  document.getElementById('modal-num-preview').textContent = p.num;
+  document.getElementById('inp-name').value = p.name;
+  document.getElementById('inp-street').value = p.street || '';
+  document.getElementById('inp-houseno').value = p.houseno || '';
+  document.getElementById('inp-solar').value = p.solar || '';
+  document.getElementById('inp-addr').value = p.addr || '';
+  document.getElementById('inp-lat').value = p.lat || '';
+  document.getElementById('inp-lng').value = p.lng || '';
+  document.getElementById('inp-search-addr').value = '';
+  document.getElementById('addr-results').style.display='none';
+  document.getElementById('modal-overlay').classList.add('open');
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').classList.remove('open');
+  document.getElementById('addr-results').style.display='none';
+}
+
+function nextNum() {
+  var places = loadPlaces();
+  if (!places.length) return 1;
+  var max = Math.max.apply(null, places.map(function(p) { return p.num; }));
+  return max + 1;
+}
+
+document.getElementById('btn-use-gps').addEventListener('click', function() {
+  if (userLat) {
+    document.getElementById('inp-lat').value = userLat.toFixed(6);
+    document.getElementById('inp-lng').value = userLng.toFixed(6);
+    this.textContent = '✓ GPS posisie gebruik!';
+    var self = this;
+    setTimeout(function() {
+      self.innerHTML = '<i class="fas fa-crosshairs"></i> Gebruik my huidige GPS posisie';
+    }, 2000);
+  } else {
+    alert('GPS sein nie beskikbaar nie. Wag \u2019n bietjie...');
+  }
+});
+
+// Search address inside modal
+var addrSearchTimeout;
+document.getElementById('inp-search-addr').addEventListener('input', function() {
+  clearTimeout(addrSearchTimeout);
+  var q = this.value.trim();
+  if (q.length < 3) { document.getElementById('addr-results').style.display='none'; return; }
+  addrSearchTimeout = setTimeout(function() { searchModalAddr(q); }, 500);
+});
+
+function searchModalAddr(q) {
+  fetch('https://nominatim.openstreetmap.org/search?format=json&q='+encodeURIComponent(q)+'&limit=4&addressdetails=1', { headers:{'Accept-Language':'af,en'} })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      if (!data || !data.length) { document.getElementById('addr-results').style.display='none'; return; }
+      var html = '';
+      data.forEach(function(r) {
+        var name = r.name || r.display_name.split(',')[0];
+        html += '<div style="padding:10px 14px;font-size:13px;cursor:pointer;border-bottom:1px solid #e8eaf6" onclick="pickModalAddr('+r.lat+','+r.lon+',\''+escJ(r.display_name)+'\',\''+escJ(name)+'\')">'+
+          '<b>'+esc(name)+'</b><br><span style="color:#888">'+esc(trimAddr(r.display_name))+'</span></div>';
+      });
+      var el = document.getElementById('addr-results');
+      el.innerHTML = html; el.style.display='block';
+    });
+}
+
+function pickModalAddr(lat, lng, addr, name) {
+  document.getElementById('inp-lat').value = parseFloat(lat).toFixed(6);
+  document.getElementById('inp-lng').value = parseFloat(lng).toFixed(6);
+  // Try to extract street + house from the picked address
+  var addrObj = {};
+  try {
+    var parts = addr.split(',');
+    if (parts.length>0) document.getElementById('inp-addr').value = parts.slice(-3).join(',').trim();
+    // leave street/houseno for user to fill unless blank
+  } catch(e) {}
+  document.getElementById('inp-addr').value = trimAddr(addr);
+  if (!document.getElementById('inp-name').value) document.getElementById('inp-name').value = name;
+  document.getElementById('addr-results').style.display='none';
+  document.getElementById('inp-search-addr').value = '';
+}
+
+function savePlace() {
+  var num = parseInt(document.getElementById('inp-num').value);
+  var name = document.getElementById('inp-name').value.trim();
+  var street = document.getElementById('inp-street').value.trim();
+  var houseno = document.getElementById('inp-houseno').value.trim();
+  var solar = document.getElementById('inp-solar').value;
+  var addr = document.getElementById('inp-addr').value.trim();
+  var lat = parseFloat(document.getElementById('inp-lat').value);
+  var lng = parseFloat(document.getElementById('inp-lng').value);
+
+  if (!num || num < 1) { alert('Voer \'n geldige nommer in.'); return; }
+  if (!name) { alert('Voer \'n naam in.'); return; }
+  if (isNaN(lat) || isNaN(lng)) { alert('Voer GPS-ko\u00f6rdinate in of gebruik die GPS-knoppie of adressoektog.'); return; }
+
+  var places = loadPlaces();
+
+  var dup = places.find(function(p) { return p.num===num && p.id!==editingId; });
+  if (dup) { alert('Nommer '+num+' word al gebruik deur: '+dup.name+'\nKies \'n ander nommer.'); return; }
+
+  if (editingId) {
+    var idx = places.findIndex(function(p) { return p.id===editingId; });
+    if (idx>=0) { places[idx] = { id:editingId, num:num, name:name, street:street, houseno:houseno, solar:solar, addr:addr, lat:lat, lng:lng }; }
+  } else {
+    places.push({ id:'p_'+Date.now(), num:num, name:name, street:street, houseno:houseno, solar:solar, addr:addr, lat:lat, lng:lng });
+  }
+
+  savePlaces(places);
+  closeModal();
+  renderPlacesList();
+  renderPlaceMarkers();
+}
+
+// Close modal on outside tap
+document.getElementById('modal-overlay').addEventListener('click', function(e) {
+  if (e.target===this) closeModal();
+});
+
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+function haversine(lat1,lng1,lat2,lng2) {
+  var R=6371000, dLat=(lat2-lat1)*Math.PI/180, dLng=(lng2-lng1)*Math.PI/180;
+  var a=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)*Math.sin(dLng/2);
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+function formatDist(m) { return m<1000 ? Math.round(m)+' m' : (m/1000).toFixed(1)+' km'; }
+function formatTime(s) { var h=Math.floor(s/3600),m=Math.round((s%3600)/60); return h>0 ? h+'u '+m+'min' : m+' min'; }
+function trimAddr(addr) { var p=addr.split(',').slice(1,4).join(',').trim(); return p||addr; }
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function escJ(s) { return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'\\"'); }
+
+function showStatus(msg) { var e=document.getElementById('gps-status'); e.textContent=msg; e.style.display='block'; }
+function hideStatus() { document.getElementById('gps-status').style.display='none'; }
+
+window.addEventListener('load', initMap);
+</script>
+</body>
+</html>
